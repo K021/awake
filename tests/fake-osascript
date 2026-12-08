@@ -1,0 +1,9 @@
+#!/bin/bash
+# 테스트용 가짜 osascript — 알림이 «실제로 호출되는지» 확인한다.
+# 지금까지 더블이 없어 "로그에 notify: 줄이 있다"만 보고 통과했고, 그래서
+# run_timeout 이 사라져 모든 알림이 무음 실패하는 것을 아무도 못 잡았다.
+#   FAKE_OSA_LOG    호출 인자를 기록할 파일
+#   FAKE_OSA_HANG   이 초만큼 멈춘다 (하드 타임아웃 검증용)
+printf '%s\n' "$*" >> "${FAKE_OSA_LOG:-/dev/null}" 2>/dev/null || true
+[ -n "${FAKE_OSA_HANG:-}" ] && sleep "$FAKE_OSA_HANG"
+exit 0

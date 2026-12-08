@@ -1,0 +1,265 @@
+{
+  "_about": [
+    "오라클의 «비공허»를 상시 검증하는 명세.",
+    "",
+    "왜 필요한가 (6R 게이트 실측)",
+    "----------------------------",
+    "gate-repair 의 arm/land 기록은 «새 오라클이 통과함»만 증명하고,",
+    "«옛 오라클이 여전히 무는가»는 증명하지 않는다. 그래서 6R 에서 착지한",
+    "커밋이 5R·3R 오라클 두 개를 조용히 공허하게 만들었는데 아무도 몰랐다:",
+    "ensure_dirs 에 쓰기검사를 넣자, chmod 555 로 결함을 주입하던 두 오라클이",
+    "«측정하려던 코드에 도달하기 전»에 죽게 됐다. 5R 수정을 그대로 되돌려도",
+    "전 스위트가 초록이었다.",
+    "",
+    "그래서 각 보호는 «자기를 죽여야 하는 뮤턴트»를 여기에 선언한다.",
+    "tests/mutation.sh 가 매 실행마다 그 뮤턴트를 심고 해당 오라클이 실제로",
+    "무는지 확인한다. 오라클이 공허해지면 그 순간 빨간불이 켜진다.",
+    "",
+    "필드",
+    "  name   사람이 읽는 이름",
+    "  old    bin/awake 에서 정확히 1회 나타나야 하는 앵커 (0회·2회 이상이면 «측정 실패»)",
+    "  new    치환 내용 — 그 보호를 되돌린다",
+    "  suite  이 뮤턴트를 죽여야 하는 오라클",
+    "  expect 그 오라클에서 FAIL 해야 하는 셀 이름 (FAILED 줄과 대조)"
+  ],
+  "mutants": [
+    {
+      "name": "run_signal 이 프로세스 «트리» 를 기다린다 (손자 보호공백)",
+      "old": "victims=\"$(tree_pids \"$RUN_CHILD\")\"",
+      "new": "victims=\"$RUN_CHILD\"",
+      "suite": "gate5c.sh",
+      "expect": "손자도_6초_안에_정리된다"
+    },
+    {
+      "name": "exec 이 셸을 거치지 않는다 (블록 형태)",
+      "old": "exec { $ARGV[0] } @ARGV;",
+      "new": "exec @ARGV or die;",
+      "suite": "gate5c.sh",
+      "expect": "공백이_든_경로가_실행된다"
+    },
+    {
+      "name": "실행 실패 시 셸 규약 종료코드",
+      "old": "exit((0 + $!) == 2 ? 127 : 126);",
+      "new": "exit(1);",
+      "suite": "gate5c.sh",
+      "expect": "없는_명령은_127_(셸_규약)"
+    },
+    {
+      "name": "stale 락 회수 실패가 LOCK_TIMEOUT 을 우회하지 않는다",
+      "old": "        continue                      # 회수 «성공» → 즉시 재시도\n      fi",
+      "new": "      fi\n      continue",
+      "suite": "gate5c.sh",
+      "expect": "타임아웃(5초)_을_넘겨_매달리지_않는다"
+    },
+    {
+      "name": "sudoers 봉인 판정이 절대경로 dirname 을 쓴다",
+      "old": "$(\"$BIN_DIRNAME\" \"$1\")",
+      "new": "$(dirname \"$1\")",
+      "suite": "gate5r.sh",
+      "expect": "uninstall_이_/etc/passwd_를_지우려_하지_않는다"
+    },
+    {
+      "name": "봉인 기준의 순환 차단 (오버라이드가 권한을 얻어주면 안 된다)",
+      "old": "  if [ \"$SUDOERS_DIR\" != \"$SUDOERS_DIR_DEFAULT\" ] && [ ! -w \"$SUDOERS_DIR\" ]; then",
+      "new": "  if false; then",
+      "suite": "gate5r.sh",
+      "expect": "DIR_을_/etc_로_바꿔도"
+    },
+    {
+      "name": "특권 셸의 트리 검증 실패 시 자기 롤백",
+      "old": "        /bin/rm -f \"$dest\"\n        exit 3",
+      "new": "        exit 3",
+      "suite": "gate5r.sh",
+      "expect": "실패한_규칙_파일을_«지운다»"
+    },
+    {
+      "name": "상승 경로 주입 손잡이는 실제로 상승하지 않을 때만 유효",
+      "old": "_priv_injectable() { [ \"${AWAKE_SUDO-/usr/bin/sudo}\" != \"/usr/bin/sudo\" ]; }",
+      "new": "_priv_injectable() { true; }",
+      "suite": "gate5r.sh",
+      "expect": "진짜_sudo_경로에서는_주입을_무시한다"
+    },
+    {
+      "name": "자동 해제 알림 조건이 «사건»(플래그 전이) 이다",
+      "old": "  if [ \"$flag\" = \"1\" ] && [ \"$newflag\" = \"0\" ] && [ \"$after\" = \"0\" ]; then",
+      "new": "  if false; then",
+      "suite": "gate5t.sh",
+      "expect": "알림이_«자동_해제»_를_알린다"
+    },
+    {
+      "name": "알림이 «실제로» 발사된다 (로그 문자열이 아니라)",
+      "old": "notify() {\n",
+      "new": "notify() {\n  case \"$1\" in \"배터리 보호\") : ;; *) log \"notify: $1 — $2\"; return 0 ;; esac\n",
+      "suite": "gate5t.sh",
+      "expect": "osascript_가_실제로_호출된다"
+    },
+    {
+      "name": "상태 디렉토리 쓰기 가능 여부를 «실제로» 검사",
+      "old": "  [ -w \"$STATE_DIR\" ] && [ -w \"$LEASE_DIR\" ]",
+      "new": "  true",
+      "suite": "gate6.sh",
+      "expect": "쓰기_불가를_원인으로_지목한다"
+    },
+    {
+      "name": "run 이 «명령을 실행하지 않았음» 을 알린다",
+      "old": "  state_writable || die \"$(state_stuck_msg)\n       ⚠ 명령을 실행하지 않았습니다.\"",
+      "new": "  :",
+      "suite": "gate6.sh",
+      "expect": "명령을_실행하지_않았음을_밝힌다"
+    },
+    {
+      "name": "배터리 경고를 획득 «전» 에 한다",
+      "old": "  warn_battery_low\n  lock\n  trap",
+      "new": "  lock\n  trap",
+      "suite": "gate6.sh",
+      "expect": "획득_«전»에_배터리를_경고한다"
+    },
+    {
+      "name": "강제 해제 흔적을 남긴다",
+      "old": "        note_forced_release \"배터리 가드 (배터리 ${pct}%)\"\n",
+      "new": "        :\n",
+      "suite": "gate6.sh",
+      "expect": "강제_해제가_있었음을_표면화한다"
+    },
+    {
+      "name": "주입이 무시될 때 «조용히» 넘어가지 않는다",
+      "old": "_warn_ignored_injection\n",
+      "new": "",
+      "suite": "gate6.sh",
+      "expect": "무시했음을_stderr_로_알린다"
+    },
+    {
+      "name": "롤백 실패 시 소유권 마커를 «남긴다» (영구고착 금지)",
+      "old": "      if flag_set 0; then rm -f \"$OWNED_MARK\"; fi",
+      "new": "      flag_set 0 || true\n      rm -f \"$OWNED_MARK\"",
+      "suite": "gate6b.sh",
+      "expect": "소유권_마커를_«남긴다»"
+    },
+    {
+      "name": "release_locked 가 주체를 «awake» 로 귀속한다",
+      "old": "  ACTOR_HINT=\"${ACTOR_HINT:-자동 해제}\"\n",
+      "new": "",
+      "suite": "gate6b.sh",
+      "expect": "off_가_«외부(미상)»_로_남지_않는다"
+    },
+    {
+      "name": "「보호 해제됨」 알림 반복 억제",
+      "old": "    if [ ! -e \"$STATE_DIR/.notified-contradiction\" ]; then",
+      "new": "    if true; then",
+      "suite": "gate6b.sh",
+      "expect": "6틱에도_알림이_2건_이하"
+    },
+    {
+      "name": "워치독 회수 실패도 «사용자에게» 닿는다",
+      "old": "    notify \"해제 실패\" \"수면 차단을 끄지 못했습니다. 'awake status' 로 확인하세요.\"\n",
+      "new": "",
+      "suite": "gate6b.sh",
+      "expect": "실패를_알림으로_알린다"
+    },
+    {
+      "name": "리스 생성 실패를 «성공» 으로 보고하지 않는다 (3R)",
+      "old": "  if ! lease=\"$(lease_new \"$pid\" \"$expires\" \"$reason\")\" || [ -z \"$lease\" ]; then",
+      "new": "  lease=\"$(lease_new \"$pid\" \"$expires\" \"$reason\")\" || true\n  if false; then",
+      "suite": "regressions.sh",
+      "expect": "리스를_못_만들면_실패로_보고한다"
+    },
+    {
+      "name": "락 실패의 «원인» 을 구별한다 (ENOSPC vs 경합)",
+      "old": "  if [ -e \"$LOCK_DIR\" ]; then\n    die \"다른 awake",
+      "new": "  if true; then\n    die \"다른 awake",
+      "suite": "gate7.sh",
+      "expect": "락_경합이라고_«단정»하지_않는다"
+    },
+    {
+      "name": "만료 회수도 흔적을 남긴다 (살아있는 작업일 때)",
+      "old": "        note_forced_release \"만료 회수 (작업이 아직 실행 중)\"\n",
+      "new": "        :\n",
+      "suite": "gate7.sh",
+      "expect": "만료_회수도_흔적을_남긴다"
+    },
+    {
+      "name": "force-off 도 흔적을 남긴다",
+      "old": "      note_forced_release \"force-off (작업이 아직 실행 중)\"; break\n",
+      "new": "      :\n",
+      "suite": "gate7.sh",
+      "expect": "force-off_도_흔적을_남긴다"
+    },
+    {
+      "name": "획득 실패 시 run 이 «미실행» 을 알린다",
+      "old": "  [ \"${ACQUIRE_FOR_RUN:-0}\" = \"1\" ] || return 0",
+      "new": "  return 0",
+      "suite": "gate7.sh",
+      "expect": "명령을_실행하지_않았음을_밝힌다"
+    },
+    {
+      "name": "리스 fail-closed 가 «하나라도 없으면» 죽은 것",
+      "old": "  if [ -z \"$pid\" ] || [ -z \"$expires\" ]; then",
+      "new": "  if [ -z \"$pid\" ] && [ -z \"$expires\" ]; then",
+      "suite": "gate7.sh",
+      "expect": "잘린_리스는_죽은_것으로_본다"
+    },
+    {
+      "name": "status 의 산술 가드 (손상 타임스탬프)",
+      "old": "      case \"$fr_t\" in ''|*[!0-9]*) : ;; *) _fr_when=\"$(fmt_ago $(( $(now) - fr_t )))\" ;; esac",
+      "new": "      _fr_when=\"$(fmt_ago $(( $(now) - fr_t )))\"",
+      "suite": "gate7.sh",
+      "expect": "산술_에러를_뱉지_않는다"
+    },
+    {
+      "name": "못 잰 나이를 «한도 초과» 로 쓰지 않는다 (살아있는 락 보호)",
+      "old": "    printf '0'; return\n  fi\n  printf '%s' \"$a\"",
+      "new": "    printf '2147483647'; return\n  fi\n  printf '%s' \"$a\"",
+      "suite": "gate7b.sh",
+      "expect": "남의_락_토큰이_온전하다"
+    },
+    {
+      "name": "못 잰 나이를 만나면 mtime 을 교정한다 (영구 봉쇄 방지)",
+      "old": "    touch \"$1\" 2>/dev/null || true\n    printf '0'; return",
+      "new": "    printf '0'; return",
+      "suite": "gate7b.sh",
+      "expect": "시도가_미래_mtime_을_교정한다_(영구_봉쇄_방지)"
+    },
+    {
+      "name": "flag_get 실패를 «0» 으로 읽지 않는다 (소유권 유지)",
+      "old": "  case \"$cur\" in\n    0|1) : ;;",
+      "new": "  case \"$cur\" in\n    0|1|\"\") : ;;",
+      "suite": "gate7b.sh",
+      "expect": "소유권_마커를_«남긴다»"
+    },
+    {
+      "name": "run 표시가 lock 보다 «앞» 이다 (락 실패도 미실행 통보)",
+      "old": "  ACQUIRE_FOR_RUN=1\n  lock\n  trap 'lock_release' EXIT",
+      "new": "  lock\n  trap 'lock_release' EXIT\n  ACQUIRE_FOR_RUN=1",
+      "suite": "gate7b.sh",
+      "expect": "미실행을_밝힌다"
+    },
+    {
+      "name": "흔적 판정이 pstart 까지 본다 (PID 재사용 거짓경보 금지)",
+      "old": "  [ -z \"$ps0\" ] || [ \"$ps0\" = \"$(pstart_of \"$pid\")\" ]",
+      "new": "  true",
+      "suite": "gate7b.sh",
+      "expect": "거짓_경보를_남기지_않는다"
+    },
+    {
+      "name": "거대 expires 가 날 셸 에러를 뱉지 않는다",
+      "old": "    [ \"${#expires}\" -le 12 ] || return 1\n",
+      "new": "",
+      "suite": "gate7b.sh",
+      "expect": "integer_expression_에러가_없다"
+    },
+    {
+      "name": "소유권 주장은 «0→1 전이» 에만 묶인다",
+      "old": "  elif [ \"$before\" != \"1\" ]; then",
+      "new": "  elif true; then",
+      "suite": "gate7c.sh",
+      "expect": "두_번_켜도_소유권_획득은_«한_번»"
+    },
+    {
+      "name": "리스에 프로세스 지문(pstart)을 실제로 «기록» 한다",
+      "old": "    printf 'pstart=%s\\n' \"$(pstart_of \"$pid\")\"",
+      "new": "    printf 'pstart=\\n'",
+      "suite": "gate7c.sh",
+      "expect": "run_리스에_pstart_가_기록된다"
+    }
+  ]
+}

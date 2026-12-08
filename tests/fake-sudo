@@ -1,0 +1,56 @@
+#!/bin/bash
+# 테스트용 가짜 sudo — «특권 경로»를 실제 권한 없이 검증한다.
+#
+# 왜 필요한가
+# -----------
+# 지금까지 테스트는 AWAKE_SUDO="" 로 sudo 를 «통째로 우회»했다. 그래서
+# 다음이 전부 한 번도 실행되지 않았다:
+#   · NOPASSWD 규칙이 없어 `sudo -n` 이 거부될 때의 안내
+#   · 대화식 sudo 에서 사용자가 비밀번호를 틀리거나 취소했을 때
+#   · 특권 명령 자체가 실패했을 때의 롤백
+# 2·3차 리뷰가 이 축을 «구조적 미검증»으로 지목했다. 이 더블이 그 축을 연다.
+#
+# 제어 환경변수
+#   FAKE_SUDO_LOG        호출을 기록할 파일 (인자를 탭으로 구분)
+#   FAKE_SUDO_DENY_N=1   `sudo -n ...` 을 거부한다 (= NOPASSWD 규칙 없음)
+#   FAKE_SUDO_CANCEL=1   대화식 sudo 를 거부한다 (= 비밀번호 실패/취소)
+#   FAKE_SUDO_FAIL=1     인증은 되지만 «명령 자체»가 실패한다
+#   FAKE_SUDO_NOEXEC=1   인증만 하고 명령을 실행하지 않는다 (호출만 기록)
+#   FAKE_SUDO_LIST_DELAY 이 초만큼 `sudo -l` 을 지연 (AD/LDAP 백엔드 흉내)
+#   FAKE_SUDO_LIST_OUT   `sudo -l` 이 내놓을 허용 목록 (기본: pmset 두 명령)
+set -uo pipefail
+
+log="${FAKE_SUDO_LOG:-/dev/null}"
+
+noninteractive=0
+if [ "${1:-}" = "-n" ]; then noninteractive=1; shift; fi
+
+# `sudo -n -l` (허용 목록 조회) 은 별도로 처리한다
+if [ "${1:-}" = "-l" ]; then
+  printf 'sudo -l\n' >>"$log" 2>/dev/null || true
+  [ -n "${FAKE_SUDO_LIST_DELAY:-}" ] && sleep "$FAKE_SUDO_LIST_DELAY"
+  [ "${FAKE_SUDO_DENY_N:-0}" = "1" ] && exit 1
+  printf '%s\n' "${FAKE_SUDO_LIST_OUT:-    (root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0}"
+  exit 0
+fi
+
+printf '%s\n' "$*" >>"$log" 2>/dev/null || true
+
+if [ "$noninteractive" = "1" ]; then
+  # NOPASSWD 규칙이 없으면 sudo -n 은 프롬프트 없이 즉시 실패한다
+  [ "${FAKE_SUDO_DENY_N:-0}" = "1" ] && {
+    printf 'sudo: a password is required\n' >&2
+    exit 1
+  }
+else
+  # 대화식: 비밀번호 실패·취소
+  [ "${FAKE_SUDO_CANCEL:-0}" = "1" ] && {
+    printf 'sudo: 3 incorrect password attempts\n' >&2
+    exit 1
+  }
+fi
+
+[ "${FAKE_SUDO_FAIL:-0}" = "1" ] && exit 1
+[ "${FAKE_SUDO_NOEXEC:-0}" = "1" ] && exit 0
+
+exec "$@"

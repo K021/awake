@@ -1,0 +1,71 @@
+#!/bin/bash
+# 테스트용 가짜 pmset — 실제 시스템 전원 설정을 건드리지 않고
+# SleepDisabled 플래그와 배터리 상태를 파일로 흉내낸다.
+#
+# 제어용 환경변수:
+#   FAKE_PMSET_STATE       플래그를 저장할 파일 (필수)
+#   FAKE_PMSET_BATT        배터리 퍼센트 (기본 100)
+#   FAKE_PMSET_SOURCE      'AC Power' | 'Battery Power'
+#   FAKE_PMSET_NO_BATTERY  1이면 배터리 없는 맥(데스크톱)을 흉내낸다
+#   FAKE_PMSET_FAIL_ON     이 값으로 설정하려 하면 실패한다 ('0' | '1')
+#   FAKE_PMSET_DELAY       쓰기 전 이 초만큼 지연 (경쟁 조건 재현용)
+#   FAKE_PMSET_DELAY_WHEN  지연을 이 «값을 쓸 때만» 건다 ('0' 이면 해제할 때만).
+#                          비워두면 모든 쓰기에 건다. 왜 필요한가: 「켜기」에도
+#                          지연이 걸리면 시험 셋업 자체가 무너져, 정작 재려던
+#                          경쟁이 아니라 «플래그가 애초에 안 켜짐»을 재게 된다
+#                          (실측: 그 상태로 3회 전부 «통과»가 나왔다 — 위양성).
+#   FAKE_PMSET_PAD         -g batt 뒤에 이 줄 수만큼 패딩 (파이프 버퍼 초과 →
+#                          grep -q/head 의 조기 종료가 SIGPIPE 를 일으키는 조건)
+set -euo pipefail
+
+state="${FAKE_PMSET_STATE:?FAKE_PMSET_STATE 필요}"
+batt="${FAKE_PMSET_BATT:-100}"
+source_name="${FAKE_PMSET_SOURCE:-AC Power}"
+
+#   FAKE_PMSET_G_FILE      -g 출력으로 이 파일을 그대로 재생 (실제 출력 골든 픽스처)
+#   FAKE_PMSET_BATT_FILE   -g batt 출력으로 이 파일을 그대로 재생
+
+[ -f "$state" ] || printf '0\n' >"$state"
+
+case "${1:-}" in
+  -g)
+    if [ "${2:-}" = "batt" ]; then
+      if [ -n "${FAKE_PMSET_BATT_FILE:-}" ]; then cat "$FAKE_PMSET_BATT_FILE"; exit 0; fi
+      if [ "${FAKE_PMSET_NO_BATTERY:-0}" = "1" ]; then
+        # 배터리 없는 맥: pmset 은 전원 소스만 찍고 배터리 줄이 없다
+        printf "Now drawing from 'AC Power'\n"
+      else
+        printf "Now drawing from '%s'\n" "$source_name"
+        printf ' -InternalBattery-0 (id=1)\t%s%%; discharging; 3:00 remaining present: true\n' "$batt"
+        if [ -n "${FAKE_PMSET_PAD:-}" ]; then
+          awk -v n="$FAKE_PMSET_PAD" 'BEGIN{for(i=0;i<n;i++) printf " -padding-%d (id=%d)\t99%%; padding line to overflow the pipe buffer\n", i, i}'
+        fi
+      fi
+    else
+      if [ -n "${FAKE_PMSET_G_FILE:-}" ]; then cat "$FAKE_PMSET_G_FILE"; exit 0; fi
+      printf 'System-wide power settings:\n'
+      printf ' SleepDisabled\t\t%s\n' "$(cat "$state")"
+      printf 'Currently in use:\n'
+      printf ' sleep\t\t1\n'
+    fi
+    ;;
+  -a)
+    if [ "${2:-}" = "disablesleep" ]; then
+      want="${3:?값 필요}"
+      if [ -n "${FAKE_PMSET_FAIL_ON:-}" ] && [ "$want" = "$FAKE_PMSET_FAIL_ON" ]; then
+        printf 'fake-pmset: 의도적 실패 (disablesleep %s)\n' "$want" >&2
+        exit 1
+      fi
+      if [ -n "${FAKE_PMSET_DELAY:-}" ] &&
+         { [ -z "${FAKE_PMSET_DELAY_WHEN:-}" ] || [ "$want" = "${FAKE_PMSET_DELAY_WHEN}" ]; }; then
+        sleep "$FAKE_PMSET_DELAY"
+      fi
+      printf '%s\n' "$want" >"$state"
+    else
+      printf 'fake-pmset: 지원하지 않는 인자: %s\n' "$*" >&2; exit 1
+    fi
+    ;;
+  *)
+    printf 'fake-pmset: 지원하지 않는 인자: %s\n' "$*" >&2; exit 1
+    ;;
+esac

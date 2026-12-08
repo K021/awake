@@ -1,0 +1,10 @@
+#!/bin/bash
+# 테스트용 가짜 launchctl — 실제 LaunchAgent 를 등록하지 않고 호출만 기록한다.
+log="${FAKE_LAUNCHCTL_LOG:-/dev/null}"
+printf '%s\n' "$*" >> "$log"
+case "${1:-}" in
+  list)    [ -n "${2:-}" ] && { [ "${FAKE_LAUNCHCTL_REGISTERED:-0}" = "1" ] && exit 0 || exit 1; }; exit 0 ;;
+  bootout) exit 0 ;;
+  bootstrap|load|unload) exit 0 ;;
+  *) exit 0 ;;
+esac
